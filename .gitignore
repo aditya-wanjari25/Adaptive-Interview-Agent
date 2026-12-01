@@ -13,3 +13,6 @@ wheels/
 uv.lock
 CLAUDE.md
 learnings.md
+# diagram sources stay local; only the exported image is tracked (shown in README)
+docs/*
+!docs/Agentic Architecture.svg

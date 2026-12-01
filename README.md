@@ -10,6 +10,8 @@ asks you five questions out loud, then gives a pass/fail verdict and specific fe
 
 Built with FastAPI, LangGraph (Postgres-backed memory), Claude, and React.
 
+![Agent and persistence architecture](docs/Agentic%20Architecture.svg)
+
 ## Setup
 
 Requires Python >=3.11, [uv](https://docs.astral.sh/uv/), Node.js, and Docker.
