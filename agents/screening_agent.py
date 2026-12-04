@@ -105,9 +105,6 @@ class SourcedQuestionFormat(TypedDict):
     question4: SourcedQuestion
     question5: SourcedQuestion
 
-class FeedbackOutput(TypedDict):
-    feedback: str
-
 class DecisionOutput(TypedDict):
     result: bool
 
@@ -118,7 +115,7 @@ class ScreeningAgent(TypedDict):
     job_description: str            # the job description
     responses: list
     feedback_input: dict
-    feedback_output: FeedbackOutput
+    feedback_output: str            # "Q1: ...\nFix: ..." blocks, one per question
     user_id: str
     menu_choice: str
     previous_attempt: dict
@@ -298,10 +295,33 @@ def decider_agent(state: ScreeningAgent) -> dict:
     return {"result": response["result"]}
 
 
+def _feedback_schema(n: int) -> dict:
+    """One required {weakness, fix} block per question, so the API can't return feedback that skips a question."""
+    block = {
+        "type": "object",
+        "properties": {
+            "weakness": {"type": "string", "description": "One sentence naming the weakness, at most 25 words."},
+            "fix": {"type": "string", "description": "One sentence on how to fix it, at most 20 words."},
+        },
+        "required": ["weakness", "fix"],
+        "additionalProperties": False,
+    }
+    keys = [f"Q{i}" for i in range(1, n + 1)]
+    return {
+        "title": "Feedback",
+        "description": "One feedback block per interview question, in order.",
+        "type": "object",
+        "properties": {key: block for key in keys},
+        "required": keys,
+        "additionalProperties": False,
+    }
+
+
 def feedback_agent(state: ScreeningAgent) -> dict:
     """Generate feedback for the user's answers"""
+    n = len(state["feedback_input"])
     model = ChatAnthropic(**JUDGE_MODEL_KWARGS)
-    model = model.with_structured_output(FeedbackOutput, method="json_schema")
+    model = model.with_structured_output(_feedback_schema(n), method="json_schema")
 
     response = model.invoke([
         SystemMessage(content=[{
@@ -315,7 +335,11 @@ def feedback_agent(state: ScreeningAgent) -> dict:
         }])
     ])
 
-    return {"feedback_output": response["feedback"]}
+    feedback = "\n\n".join(
+        f"Q{i}: {response[f'Q{i}']['weakness'].strip()}\nFix: {response[f'Q{i}']['fix'].strip()}"
+        for i in range(1, n + 1)
+    )
+    return {"feedback_output": feedback}
 
 
 async def present_results(state: ScreeningAgent, *, store: BaseStore) -> dict:

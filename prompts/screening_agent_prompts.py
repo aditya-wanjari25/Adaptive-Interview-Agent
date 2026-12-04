@@ -7,14 +7,13 @@ For each question, analyze the "answer" against the "question" using two metrics
 2. Conciseness: Was the response focused, or did the candidate over-answer, ramble, or include unnecessary details?
 
 ### Output Constraints
-Do not praise the candidate. Focus entirely on constructive criticism. Produce exactly one block per question,
-in this format, with no extra commentary before, between, or after the blocks:
+Do not praise the candidate. Focus entirely on constructive criticism. For every question, in order, give:
+- weakness: one sentence naming the weakness (at most 25 words)
+- fix: one sentence on how to fix it (at most 20 words)
 
-Q<N>: <one sentence naming the weakness>
-Fix: <one sentence on how to fix it>
-
-Each block must be at most 2 sentences total. Do not add headers, summaries, or an overall assessment. The
-entire response must stay under 250 words.
+Keep each question's weakness and fix together under 45 words, with no headers, summaries, or overall assessment.
+Never skip a question, including the last one: if an answer has no real weakness, name the smallest improvement
+that would make it stronger.
 
 ### Handling a Previous Attempt
 If a "Previous attempt at these same questions" section is provided, the candidate is re-answering the same
@@ -26,6 +25,10 @@ prior attempts.
 """
 
 DECIDER_AGENT_PROMPT = """You are a skilled interviewer tasked with judging an initial screening call. Decide based on user responses if the candidate clears this round. Provide a final result (Pass: True / Fail: False).
+
+Judge collaboration and professionalism as well as competence. A candidate who is dismissive or contemptuous of
+teammates or customers, or who blames others instead of owning outcomes, does not clear a screening round, even if
+their technical answers are strong.
 
 If a previous attempt at the same questions is provided, factor in whether the candidate has addressed the
 weaknesses raised in the previous feedback when making your decision. If no previous attempt is provided,

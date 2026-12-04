@@ -5,7 +5,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from langgraph.types import Command
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.store.postgres.aio import AsyncPostgresStore
@@ -16,6 +16,12 @@ from agents.screening_agent import graph, user_namespace_hash
 DATABASE_URL = os.environ["DATABASE_URL"]
 ELEVENLABS_API_KEY = os.environ["ELEVENLABS_API_KEY"]
 ELEVENLABS_VOICE_ID = os.environ.get("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM")
+
+# Input limits (guardrail): keep token cost and TTS spend bounded. Oversized requests get a 422.
+MAX_JOB_DESCRIPTION_CHARS = 15_000
+MAX_ANSWER_CHARS = 5_000      # ~3+ minutes of speech
+MAX_SPEAK_CHARS = 1_000       # questions only; /interview/speak is not a general TTS proxy
+MAX_ID_CHARS = 200
 
 
 @asynccontextmanager
@@ -45,13 +51,13 @@ app.add_middleware(
 
 
 class StartInterviewRequest(BaseModel):
-    job_description: str
-    user_id: str
-    company: Optional[str] = None
+    job_description: str = Field(min_length=1, max_length=MAX_JOB_DESCRIPTION_CHARS)
+    user_id: str = Field(min_length=1, max_length=MAX_ID_CHARS)
+    company: Optional[str] = Field(default=None, max_length=MAX_ID_CHARS)
 
 
 class SpeakRequest(BaseModel):
-    text: str
+    text: str = Field(min_length=1, max_length=MAX_SPEAK_CHARS)
 
 
 class StartInterviewResponse(BaseModel):
@@ -64,8 +70,8 @@ class StartInterviewResponse(BaseModel):
     company: str = ""
 
 class AnswerRequest(BaseModel):
-    session_id: str
-    answer: str
+    session_id: str = Field(min_length=1, max_length=MAX_ID_CHARS)
+    answer: str = Field(min_length=1, max_length=MAX_ANSWER_CHARS)
 
 class AnswerResponse(BaseModel):
     status: str  # "in_progress", "awaiting_menu_choice", or "completed"

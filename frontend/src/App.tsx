@@ -350,6 +350,7 @@ function App() {
             <input
               type="text"
               value={company}
+              maxLength={200}
               onChange={(e) => setCompany(e.target.value)}
               placeholder="e.g. Stripe — used to find real reported interview questions"
             />
@@ -358,6 +359,7 @@ function App() {
             Job description
             <textarea
               value={jobDescription}
+              maxLength={15000}
               onChange={(e) => setJobDescription(e.target.value)}
               rows={8}
               placeholder="Paste the job description here..."
@@ -409,6 +411,7 @@ function App() {
                 <div className="answer-block">
                   <textarea
                     value={typedAnswer}
+                    maxLength={5000}
                     onChange={(e) => setTypedAnswer(e.target.value)}
                     rows={5}
                     placeholder="Type your answer..."
@@ -437,6 +440,7 @@ function App() {
                 <div className="answer-block">
                   <textarea
                     value={transcript}
+                    maxLength={5000}
                     onChange={(e) => setTranscript(e.target.value)}
                     rows={5}
                   />

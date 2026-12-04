@@ -16,3 +16,6 @@ learnings.md
 # diagram sources stay local; only the exported image is tracked (shown in README)
 docs/*
 !docs/Agentic Architecture.svg
+
+# eval run outputs (transcripts, results)
+evals/judges/runs/
