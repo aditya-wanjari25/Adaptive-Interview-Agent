@@ -169,18 +169,28 @@ async def speak(body: SpeakRequest):
 
     return StreamingResponse(iter([response.content]), media_type="audio/mpeg")
 
+def run_config(session_id: str, user_id: str, company: str, step: str) -> dict:
+    """Graph config plus LangSmith trace metadata, so traces can be filtered by user, session, or company."""
+    return {
+        "configurable": {"thread_id": session_id},
+        "run_name": f"interview_{step}",
+        "tags": ["interview", step],
+        "metadata": {"session_id": session_id, "user_id": user_id, "company": company},
+    }
+
+
 @app.post("/interview/start", response_model=StartInterviewResponse)
 async def start_interview(request: Request, body: StartInterviewRequest):
     session_id = str(uuid.uuid4())
-    config = {"configurable": {"thread_id": session_id}}
+    company = (body.company or "").strip()
 
     result = await request.app.state.compiled_graph.ainvoke(
         {
             "job_description": body.job_description,
             "user_id": body.user_id,
-            "company": (body.company or "").strip(),
+            "company": company,
         },
-        config=config,
+        config=run_config(session_id, body.user_id, company, "start"),
     )
 
     if "__interrupt__" not in result:
@@ -209,8 +219,11 @@ async def submit_answer(request: Request, body: AnswerRequest):
     if not state.values:
         raise HTTPException(status_code=404, detail="Session not found or already completed")
 
+    trace_config = run_config(
+        body.session_id, state.values.get("user_id", ""), state.values.get("company", ""), "answer"
+    )
     try:
-        result = await request.app.state.compiled_graph.ainvoke(Command(resume=body.answer), config=config)
+        result = await request.app.state.compiled_graph.ainvoke(Command(resume=body.answer), config=trace_config)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}") from exc
 

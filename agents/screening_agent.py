@@ -148,7 +148,9 @@ def generate_questions(state: ScreeningAgent) -> dict:
         model="claude-haiku-4-5-20251001",
         temperature=0.0,
     )
-    model = model.with_structured_output(SourcedQuestionFormat, method="json_schema")
+    model = model.with_structured_output(SourcedQuestionFormat, method="json_schema").with_config(
+        run_name="question_generator"
+    )
 
     reported = state.get("research", {}).get("questions", [])
     if reported:
@@ -278,7 +280,7 @@ def decider_agent(state: ScreeningAgent) -> dict:
     job_description = state["job_description"]
 
     model = ChatAnthropic(**JUDGE_MODEL_KWARGS)
-    model = model.with_structured_output(DecisionOutput, method="json_schema")
+    model = model.with_structured_output(DecisionOutput, method="json_schema").with_config(run_name="decider_agent")
 
     response = model.invoke([
         SystemMessage(content=[{
@@ -321,7 +323,9 @@ def feedback_agent(state: ScreeningAgent) -> dict:
     """Generate feedback for the user's answers"""
     n = len(state["feedback_input"])
     model = ChatAnthropic(**JUDGE_MODEL_KWARGS)
-    model = model.with_structured_output(_feedback_schema(n), method="json_schema")
+    model = model.with_structured_output(_feedback_schema(n), method="json_schema").with_config(
+        run_name="feedback_agent"
+    )
 
     response = model.invoke([
         SystemMessage(content=[{

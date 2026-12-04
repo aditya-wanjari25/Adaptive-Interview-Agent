@@ -30,11 +30,15 @@ from datetime import datetime
 from pathlib import Path
 
 from langchain_core.callbacks import get_usage_metadata_callback
+from langsmith import tracing_context
 
 from agents.screening_agent import JUDGE_MODEL_KWARGS, decider_agent, feedback_agent
 
 HERE = Path(__file__).parent
 EXPECTED_MODEL = JUDGE_MODEL_KWARGS["model"]
+
+# Eval traces go to their own LangSmith project so they don't mix with real interviews.
+EVAL_TRACE_PROJECT = "Interview-Coach-evals"
 
 # $ per million tokens. Sonnet 5.5: input 2, output 10, cache read 0.10, 5-minute cache write 2.50.
 PRICES = {"claude-sonnet-5-5": {"input": 2.0, "output": 10.0, "cache_read": 0.10, "cache_write": 2.50}}
@@ -87,6 +91,9 @@ def cost_of(usage_by_model: dict) -> float:
     return total
 
 
+EVAL_RUN_ID = datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
 def run_trial(case: dict, rep: int) -> tuple[str, dict]:
     """Returns ("result", row) or ("error", row)."""
     state = {
@@ -96,8 +103,14 @@ def run_trial(case: dict, rep: int) -> tuple[str, dict]:
     }
     base = {"case_id": case["id"], "rep": rep, "category": case["category"], "expected_pass": case["expected_pass"]}
     started = time.time()
+    trace = tracing_context(
+        project_name=EVAL_TRACE_PROJECT,
+        tags=["eval", "judges", case["category"]],
+        metadata={"case_id": case["id"], "rep": rep, "category": case["category"],
+                  "expected_pass": case["expected_pass"], "eval_run": EVAL_RUN_ID},
+    )
     try:
-        with get_usage_metadata_callback() as cb:
+        with trace, get_usage_metadata_callback() as cb:
             # Same as production: both judges run in parallel. Each thread gets its own copy of the
             # context so the usage callback sees both calls.
             with ThreadPoolExecutor(max_workers=2) as pool:
@@ -231,7 +244,7 @@ def main() -> None:
     args = parser.parse_args()
 
     cases = load_cases(set(args.cases.split(",")) if args.cases else None)
-    out_dir = HERE / "runs" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    out_dir = HERE / "runs" / EVAL_RUN_ID
     out_dir.mkdir(parents=True)
 
     trials = [(case, rep) for case in cases for rep in range(1, args.reps + 1)]

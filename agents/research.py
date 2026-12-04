@@ -23,6 +23,8 @@ from typing import TypedDict
 from urllib.parse import urlparse
 
 import anthropic
+from langsmith import get_current_run_tree, traceable
+from langsmith.wrappers import wrap_anthropic
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +197,16 @@ def _searched_pages(content: list, today: date) -> dict[str, date | None]:
     return pages
 
 
+def _annotate_trace(**metadata) -> None:
+    """Attach research outcome details to the LangSmith trace (no-op when tracing is off)."""
+    run = get_current_run_tree()
+    if run is not None:
+        run.add_metadata(metadata)
+
+
+# Traced as its own step inside the graph's research_questions node; the wrapped client below adds the
+# Claude call (prompt, web searches, tokens) as a child run.
+@traceable(name="research_interview_questions", run_type="chain")
 async def research_interview_questions(job_description: str, company: str | None) -> ResearchResult:
     today = date.today()
     cutoff = _months_ago(today, MAX_REPORT_AGE_MONTHS)
@@ -211,7 +223,7 @@ async def research_interview_questions(job_description: str, company: str | None
         ),
     }]
 
-    client = anthropic.AsyncAnthropic()
+    client = wrap_anthropic(anthropic.AsyncAnthropic(), chat_name="Claude research (web search)")
     seen_pages: dict[str, date | None] = {}
 
     try:
@@ -242,10 +254,12 @@ async def research_interview_questions(job_description: str, company: str | None
             break
     except anthropic.APIError as exc:
         logger.warning("Interview question research failed: %s", exc)
+        _annotate_trace(outcome="api_error", error=f"{type(exc).__name__}: {exc}"[:500])
         return EMPTY_RESULT
 
     if response.stop_reason == "refusal":
         logger.warning("Interview question research was declined: %s", response.stop_details)
+        _annotate_trace(outcome="refusal")
         return EMPTY_RESULT
 
     report = next(
@@ -254,16 +268,19 @@ async def research_interview_questions(job_description: str, company: str | None
     )
     if report is None:
         logger.warning("Research ended without reporting findings (stop_reason=%s)", response.stop_reason)
+        _annotate_trace(outcome="no_report", stop_reason=response.stop_reason)
         return EMPTY_RESULT
 
     # Keep only questions whose URL was actually returned by search (so a hallucinated or mis-attributed
     # source never reaches the user) and that aren't older than the cutoff.
     dated: list[ReportedQuestion] = []
     undated: list[ReportedQuestion] = []
+    dropped_unverified = dropped_too_old = 0
     for item in report["questions"]:
         source = source_for_url(item["url"])
         normalized = _normalize_url(item["url"])
         if not source or normalized not in seen_pages or not item["text"].strip():
+            dropped_unverified += 1
             continue
 
         # A page last updated before the cutoff can't hold a recent report (even if the model says so);
@@ -272,6 +289,7 @@ async def research_interview_questions(job_description: str, company: str | None
         reported = _parse_reported_date(item["reported_date"])
         page_date = seen_pages[normalized]
         if (page_date and page_date < cutoff) or (reported and reported < cutoff):
+            dropped_too_old += 1
             continue
 
         question: ReportedQuestion = {
@@ -282,5 +300,14 @@ async def research_interview_questions(job_description: str, company: str | None
         }
         (dated if reported else undated).append(question)
 
+    _annotate_trace(
+        outcome="ok",
+        searched_pages=len(seen_pages),
+        reported=len(report["questions"]),
+        kept=len(dated) + len(undated),
+        kept_undated=len(undated),
+        dropped_unverified_source=dropped_unverified,
+        dropped_too_old=dropped_too_old,
+    )
     # Within each group keep the model's order, which is by relevance to the job description.
     return {"company": report["company"], "role": report["role"], "questions": dated + undated}
